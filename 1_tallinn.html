@@ -1,0 +1,75 @@
+<!doctype html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tallinn – steder og transport</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"><link href="https://fonts.googleapis.com/css2?family=Jost:wght@200;300;400;500&display=swap" rel="stylesheet"><style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;color:#17272b;background:#fff}header{padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:22px;margin:0}small{color:#607076}button,select,a.action{font:inherit;border:1px solid #d6dfe0;border-radius:8px;background:white;padding:9px;color:inherit}button,a.action{cursor:pointer}a{color:#087c80}main{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:calc(100dvh - 68px)}#map{min-height:350px;background:#e8eeee}aside{overflow:auto;padding:16px;border-left:1px solid #e4e9e9}h2{font-size:15px;margin:0 0 12px}.place,.leg{width:100%;text-align:left;border:0;border-bottom:1px solid #e6ecec;border-radius:0;padding:12px 0;display:flex;gap:10px;align-items:center}.place:hover,.leg:hover{background:#f2f7f7}.num{background:#087c80;color:white;border-radius:50%;width:26px;height:26px;display:inline-grid;place-items:center;flex-shrink:0}.pin{background:#087c80;color:white;border:2px solid white;border-radius:50%;display:grid!important;place-items:center;font-weight:bold;box-shadow:0 1px 5px #0005}.controls{display:grid;gap:8px;margin:16px 0}.controls select{width:100%}.action{display:inline-block;text-decoration:none;text-align:center}.primary{background:#087c80!important;color:white!important;border-color:#087c80!important}.muted{font-size:12px;color:#607076;line-height:1.5}.active{color:#087c80;font-weight:650}.routeinfo{padding:10px 0;line-height:1.6} @media(max-width:720px){main{display:flex;flex-direction:column;height:auto}#map{height:49dvh;min-height:300px}aside{border:0;overflow:visible}header{padding:12px 16px}h1{font-size:20px}}
+body{font-family:Jost,"Helvetica Neue",Arial,sans-serif;font-weight:300;color:#000}h1{font-weight:200;font-size:26px}button,select,a.action{border-radius:0;border-color:#000}header{border-bottom:1px solid #000}.leaflet-bar,.leaflet-popup-content-wrapper,.leaflet-tooltip{border:1px solid #000!important;border-radius:0!important;box-shadow:none!important}.bw-tiles{filter:grayscale(1) contrast(1.6) brightness(1.08)}#map{background:#fff;min-width:0}.maplibregl-canvas{outline:none}.num,.pin{background:#e30613}.primary{background:#000!important;border-color:#000!important}.active,a{color:#000}.place,.leg{border:0;border-bottom:1px solid #ddd}.action[hidden]{display:none}</style></head><body><header><div><h1>Tallinn</h1><small>5 steder · Estland</small></div><button id="reset">Vis alle</button></header><main><div id="map" aria-label="Kart over Tallinn"></div><aside><h2>Steder</h2><div id="places"></div><div class="controls"><h2>Finn kollektivrute</h2><label for="from">Fra</label><select id="from"></select><label for="to">Til</label><select id="to"></select><button id="show" class="primary">Vis etappe på kartet</button><div id="info" class="routeinfo" aria-live="polite"></div><a id="transit" class="action primary" target="_blank" rel="noopener">Åpne kollektivrute ↗</a><a id="walk" class="action" target="_blank" rel="noopener">Gangrute ↗</a></div><h2>Forslag til etapper</h2><div id="legs"></div><p class="muted">Stiplet linje viser forbindelsen mellom stedene, ikke faktisk trikkespor. Rutelenkene viser tilgjengelige avganger og traséer i Google Maps. <a href="https://transport.tallinn.ee/" target="_blank" rel="noopener">Offisielle rutetider</a> · <a href="https://www.transit.land/explore/routes/r-ud9d5-t4" target="_blank" rel="noopener">Trikk T4</a>.</p><p class="muted">Kartet krever internett. Markørene er basert på adressekoordinater.</p></aside></main><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script><script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script><script>
+        const LINJE = '#000000';
+        const veiFilter = ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor'], true, false];
+        const veiBredde = ['interpolate', ['exponential', 1.4], ['zoom'], 6, 0.4, 10, 0.8, 14, 1.6, 18, 4];
+
+        const glStil = {
+            version: 8,
+            glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+            sources: { omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
+            layers: [
+                // Land: svak grå (gjennomsiktig, så bratthetslaget under fortsatt vises)
+                { id: 'land', type: 'background',
+                  paint: { 'background-color': '#000000', 'background-opacity': 0.07 } },
+                // Havet er hvitt
+                { id: 'hav-flate', type: 'fill', source: 'omt', 'source-layer': 'water',
+                  filter: ['==', ['get', 'class'], 'ocean'],
+                  paint: { 'fill-color': '#ffffff', 'fill-opacity': 1 } },
+                // Innsjøer og elveflater: difus blå
+                { id: 'innsjo-flate', type: 'fill', source: 'omt', 'source-layer': 'water',
+                  filter: ['!=', ['get', 'class'], 'ocean'],
+                  paint: { 'fill-color': '#7fb2dc', 'fill-opacity': 0.4 } },
+                // Kystlinje og innsjøer: omrisset av vannflatene
+                { id: 'vann-linje', type: 'line', source: 'omt', 'source-layer': 'water',
+                  layout: { 'line-join': 'round' },
+                  paint: { 'line-color': LINJE, 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.5, 10, 0.9, 14, 1.2] } },
+                // Veier
+                { id: 'veier', type: 'line', source: 'omt', 'source-layer': 'transportation',
+                  filter: ['all', veiFilter, ['!=', ['get', 'brunnel'], 'tunnel']],
+                  layout: { 'line-cap': 'round', 'line-join': 'round' },
+                  paint: { 'line-color': LINJE, 'line-width': veiBredde } },
+                { id: 'veier-tunnel', type: 'line', source: 'omt', 'source-layer': 'transportation',
+                  filter: ['all', veiFilter, ['==', ['get', 'brunnel'], 'tunnel']],
+                  layout: { 'line-join': 'round' },
+                  paint: { 'line-color': LINJE, 'line-width': veiBredde, 'line-dasharray': [2, 2] } },
+                { id: 'veier-service', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 13,
+                  filter: ['==', ['get', 'class'], 'service'],
+                  layout: { 'line-cap': 'round', 'line-join': 'round' },
+                  paint: { 'line-color': LINJE, 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.4, 18, 1.5] } },
+                // Stedsnavn for orientering
+                { id: 'steder', type: 'symbol', source: 'omt', 'source-layer': 'place',
+                  filter: ['match', ['get', 'class'], ['city', 'town', 'village'], true, false],
+                  layout: {
+                      'text-field': ['coalesce', ['get', 'name:nb'], ['get', 'name']],
+                      'text-font': ['Noto Sans Regular'],
+                      'text-size': ['match', ['get', 'class'], 'city', 15, 'town', 13, 11],
+                      'text-max-width': 8
+                  },
+                  paint: { 'text-color': LINJE, 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } }
+            ]
+        };
+
+
+function lagGrunnkart(){
+ const pane=map.createPane('linjePane');pane.style.zIndex=250;pane.style.pointerEvents='none';
+ let vector, loaded=false, fallback=false, timer;
+ function reserve(){if(fallback)return;fallback=true;clearTimeout(timer);if(vector&&map.hasLayer(vector))map.removeLayer(vector);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,className:'bw-tiles',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);}
+ try{if(typeof L.maplibreGL!=='function'||typeof maplibregl==='undefined')throw Error('MapLibre mangler');
+ vector=L.maplibreGL({style:glStil,pane:'linjePane',attribution:'<a href="https://openfreemap.org/">OpenFreeMap</a> © <a href="https://openmaptiles.org/">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+ const gl=vector.getMaplibreMap();gl.on('load',()=>{loaded=true;clearTimeout(timer)});timer=setTimeout(()=>{if(!loaded)reserve()},18000);gl.on('error',()=>{if(!loaded)console.warn('Vektorkart: lastefeil')});
+ }catch(e){reserve()}
+}
+
+const p=[{n:'Hyatt Place Tallinn',a:'Sadama 4',c:[59.443868,24.755686]},{n:'Roseni Torn',a:'Mere pst 6',c:[59.439003,24.754407]},{n:'Tallinna Pae Gümnaasium',a:'Pae 5',c:[59.428104,24.802274]},{n:'Joint Building of Ministries',a:'Suur-Ameerika 1',c:[59.42681389,24.73978333]},{n:'Platz Restoran',a:'Roseni 7',c:[59.438525,24.755439]}];
+const legs=[[0,1,'Gange'],[1,2,'Trikk T4 · Hobujaama → Majaka põik'],[2,3,'Trikk T4 · Majaka põik → Kosmos'],[3,4,'Trikk T4 · Kosmos → Hobujaama'],[4,0,'Gange']];
+const $=id=>document.getElementById(id);const url=(a,b,mode)=>'https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(p[a].n+', '+p[a].a+', Tallinn, Estonia')+'&destination='+encodeURIComponent(p[b].n+', '+p[b].a+', Tallinn, Estonia')+'&travelmode='+mode;
+let map,markers=[],line;function link(a,b){$('transit').href=url(a,b,'transit');$('walk').href=url(a,b,'walking')}
+function choose(a,b){$('from').value=a;$('to').value=b;link(a,b);if(a===b){$('info').textContent='Velg to forskjellige steder.';if(line)line.remove();$('transit').hidden=true;$('walk').hidden=true;return} $('transit').hidden=false;$('walk').hidden=false;const leg=legs.find(l=>l[0]===a&&l[1]===b);$('info').textContent=leg?leg[2]:'Kollektivtransport – se aktuelle reiseforslag.';if(map){if(line)line.remove();line=L.polyline([p[a].c,p[b].c],{color:'#e30613',weight:4,dashArray:'7 8'}).addTo(map);line.bindPopup('<b>'+p[a].n+' → '+p[b].n+'</b><br><a target="_blank" rel="noopener" href="'+url(a,b,'transit')+'">Åpne kollektivrute ↗</a>');map.fitBounds(line.getBounds(),{padding:[55,55],maxZoom:16});} }
+p.forEach((x,i)=>{for(const id of ['from','to'])$(id).add(new Option(x.n,i));const b=document.createElement('button');b.className='place';b.innerHTML='<span class="num">'+(i+1)+'</span><span>'+x.n+'<br><small>'+x.a+'</small></span>';b.onclick=()=>{if(map){map.setView(x.c,17);markers[i].openPopup()}};$('places').append(b)});
+legs.forEach(([a,b,t])=>{const el=document.createElement('button');el.className='leg';el.innerHTML='<span>'+ (t==='Gange'?'↗':'🚊')+'</span><span>'+p[a].n+' → '+p[b].n+'<br><small>'+t+'</small></span>';el.onclick=()=>choose(a,b);$('legs').append(el)});
+$('show').onclick=()=>choose(+$('from').value,+$('to').value);for(const id of ['from','to'])$(id).onchange=$('show').onclick;
+if(window.L){map=L.map('map',{maxZoom:18}).setView([59.437,24.77],13);lagGrunnkart();p.forEach((x,i)=>{let m=L.marker(x.c,{icon:L.divIcon({className:'pin',html:i+1,iconSize:[30,30],iconAnchor:[15,15]}),title:x.n}).addTo(map);m.bindTooltip(x.n);const popup=document.createElement('div');popup.innerHTML='<b>'+x.n+'</b><br>'+x.a+'<br>';const btn=document.createElement('button');btn.textContent='Reis hit';btn.onclick=()=>{choose(+$('from').value,i);map.closePopup()};popup.append(btn);m.bindPopup(popup);markers.push(m)});$('reset').onclick=()=>{if(line)line.remove();map.fitBounds(p.map(x=>x.c),{padding:[45,45]})};$('reset').onclick();if(window.ResizeObserver)new ResizeObserver(()=>map.invalidateSize({pan:false})).observe($('map'))}else{$('map').textContent='Kartbiblioteket kunne ikke lastes. Sjekk internettforbindelsen.'}
+$('from').value=0;$('to').value=1;link(0,1);$('info').textContent='Velg en etappe for å vise den på kartet.';
+</script></body></html>
